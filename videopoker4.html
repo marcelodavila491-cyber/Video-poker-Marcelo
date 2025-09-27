@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Video Poker F1</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<style>
+body {background:#0a3d0a;color:#fff;font-family:Arial,sans-serif;display:flex;justify-content:center;padding:20px;}
+#left{flex:2;display:flex;flex-direction:column;align-items:center;}
+#right{flex:1;margin-left:20px;}
+h1,h2{margin-bottom:12px;}
+.panel{background:#0d5a0d;padding:12px;border-radius:10px;margin-bottom:12px;box-shadow:0 0 10px #000;}
+#mesa{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;}
+.card-container{display:flex;flex-direction:column;align-items:center;}
+.carta{width:100px;height:140px;border-radius:10px;position:relative;background:#fff;color:#000;display:flex;justify-content:center;align-items:center;font-weight:bold;font-size:20px;box-shadow:0 4px 8px rgba(0,0,0,0.5);}
+.carta span.num{position:absolute;top:6px;left:6px;font-size:16px;}
+.carta span.num2{position:absolute;bottom:6px;right:6px;font-size:16px;}
+.carta span.suit{position:absolute;top:6px;right:6px;font-size:18px;}
+.red{color:red;}
+.black{color:black;}
+button{background:#f6c84c;color:#111;border:none;padding:8px 14px;border-radius:6px;cursor:pointer;margin:4px;font-weight:bold;transition:all 0.2s;}
+button:hover{transform:scale(1.05);}
+button.secondary{background:#2b3036;color:#fff;}
+.hold-btn{margin-top:6px;font-size:14px;padding:4px 10px;background:#444;color:#fff;border:none;border-radius:4px;}
+.hold-btn.ativo{background:gold;color:#000;font-weight:bold;}
+#msg{min-height:20px;margin-top:8px;}
+#areaDobro{display:none;margin-top:12px;}
+#historicoDobro{margin-top:6px;display:flex;gap:4px;flex-wrap:wrap;}
+#tabela{width:100%;border-collapse:collapse;margin-top:12px;color:#fff;}
+#tabela td{padding:6px;border-bottom:1px solid #333;}
+#tabela .ativo{color:gold;font-weight:bold;}
+</style>
+</head>
+<body>
+<div id="left">
+<h1>🏎️ Video Poker F1</h1>
+<div class="panel" id="info">
+<b>Saldo:</b> <span id="saldo">100</span><br>
+<b>Aposta:</b> <input type="number" id="bet" value="10" min="1"><br>
+<button id="btnCredito">Inserir Crédito</button>
+<button id="btnApostar">Apostar</button>
+<button id="btnPuxar" class="secondary" disabled>Puxar Novas</button>
+<div id="msg"></div>
+</div>
+<div id="mesa" class="panel"></div>
+<div id="areaDobro" class="panel"></div>
+</div>
+
+<div id="right">
+<h2>Tabela de Prêmios</h2>
+<table id="tabela">
+<tr><td>2 Pares</td><td id="premio-twopair">1 R$</td></tr>
+<tr><td>Trinca</td><td id="premio-three">2 R$</td></tr>
+<tr><td>Sequência</td><td id="premio-straight">5 R$</td></tr>
+<tr><td>Flush</td><td id="premio-flush">7 R$</td></tr>
+<tr><td>Full House</td><td id="premio-full">10 R$</td></tr>
+<tr><td>Quadra</td><td id="premio-four">30 R$</td></tr>
+<tr><td>Straight Flush</td><td id="premio-stflush">100 R$</td></tr>
+<tr><td>Royal Straight Flush</td><td id="premio-royal">300 R$</td></tr>
+</table>
+</div>
+
+<script>
+let saldo = 100, bet = 10;
+let deck = [], hand = [], held = [false,false,false,false,false];
+let state = 'idle', ganhoAtualDobro = 0, rodadasDobro = 0, maxDobras = 5;
+let historicoDobro = [];
+const suits = ['♠','♥','♦','♣'], ranks = [1,2,3,4,5,6,7,8,9,10,11,12,13];
+const tabelaPrêmios={twopair:1, three:2, straight:5, flush:7, full:10, four:30, stflush:100, royal:300};
+const el={mesa:document.getElementById('mesa'), saldo:document.getElementById('saldo'), betInput:document.getElementById('bet'), btnApostar:document.getElementById('btnApostar'), btnPuxar:document.getElementById('btnPuxar'), btnCredito:document.getElementById('btnCredito'), msg:document.getElementById('msg'), areaDobro:document.getElementById('areaDobro')};
+
+function labelOf(r){return r===1?'A':r===11?'J':r===12?'Q':r===13?'K':r;}
+function createDeck(){
+    deck=[];
+    for(const s of suits){
+        for(const r of ranks){
+            deck.push({r,s,label:labelOf(r),color:(s==='♥'||s==='♦')?'red':'black'});
+        }
+    }
+    deck.sort(()=>Math.random()-0.5);
+}
+function draw(n){if(deck.length<n) createDeck(); return deck.splice(0,n);}
+function renderHand(){
+    el.mesa.innerHTML='';
+    hand.forEach((c,i)=>{
+        const wrap=document.createElement('div'); wrap.className='card-container';
+        const div=document.createElement('div'); div.className='carta '+c.color;
+        div.innerHTML=`<span class="num">${c.label}${c.s}</span><span class="num2">${c.label}${c.s}</span>`;
+        wrap.appendChild(div);
+        const btn=document.createElement('button'); btn.className='hold-btn';
+        btn.innerText=held[i]?"Held":"Hold";
+        btn.onclick=()=>{if(state!=='dealt') return; held[i]=!held[i]; btn.innerText=held[i]?"Held":"Hold"; btn.classList.toggle('ativo',held[i]);};
+        wrap.appendChild(btn);
+        el.mesa.appendChild(wrap);
+    });
+}
+function resetTabela(){Object.keys(tabelaPrêmios).forEach(id=>{document.getElementById('premio-'+id).classList.remove('ativo'); document.getElementById('premio-'+id).innerText=(tabelaPrêmios[id])+' R$';});}
+function avaliarMao(){
+    const counts={}, suitsCount={};
+    hand.forEach(c=>{counts[c.r]=(counts[c.r]||0)+1; suitsCount[c.s]=(suitsCount[c.s]||0)+1;});
+    const vals=Object.values(counts).sort((a,b)=>b-a);
+    const sorted=hand.map(c=>c.r).sort((a,b)=>a-b);
+    let isFlush=Math.max(...Object.values(suitsCount))===5;
+    let isStraight=sorted.every((v,i)=>i===0||v===sorted[i-1]+1);
+    if(JSON.stringify(sorted)==='1,10,11,12,13') isStraight=true;
+    if(isStraight&&isFlush&&JSON.stringify(sorted)==='1,10,11,12,13') return {nome:"Royal Straight Flush",premio:tabelaPrêmios.royal, id:"royal"};
+    if(isStraight&&isFlush) return {nome:"Straight Flush",premio:tabelaPrêmios.stflush, id:"stflush"};
+    if(vals[0]===4) return {nome:"Quadra",premio:tabelaPrêmios.four, id:"four"};
+    if(vals[0]===3&&vals[1]===2) return {nome:"Full House",premio:tabelaPrêmios.full, id:"full"};
+    if(isFlush) return {nome:"Flush",premio:tabelaPrêmios.flush, id:"flush"};
+    if(isStraight) return {nome:"Sequência",premio:tabelaPrêmios.straight, id:"straight"};
+    if(vals[0]===3) return {nome:"Trinca",premio:tabelaPrêmios.three, id:"three"};
+    if(vals[0]===2&&vals[1]===2) return {nome:"2 Pares",premio:tabelaPrêmios.twopair, id:"twopair"};
+    return {nome:null,premio:0,id:null};
+}
+function updateUI(){
+    el.saldo.innerText=saldo;
+    el.btnPuxar.disabled=(state!=='dealt');
+}
+
+// Apostar
+el.btnApostar.onclick = () => {
+    bet = parseInt(el.betInput.value)||1;
+    if(saldo<bet){ el.msg.innerText="Saldo insuficiente"; return; }
+    saldo -= bet;
+    createDeck();
+    hand = draw(5);
+    held = [false,false,false,false,false];
+    state = 'dealt';
+    renderHand();
+    resetTabela();
+    el.msg.innerText = "Selecione cartas e clique Puxar Novas";
+    updateUI();
+};
+
+// Puxar Novas
+el.btnPuxar.onclick = () => {
+    if(state!=='dealt') return;
+    for(let i=0;i<5;i++){if(!held[i]) hand[i]=draw(1)[0];}
+    renderHand();
+    const res = avaliarMao();
+    resetTabela();
+    if(res.nome){
+        const elPrm=document.getElementById('premio-'+res.id);
+        elPrm.classList.add('ativo');
+        elPrm.innerText=res.premio+' R$ WIN!';
+        el.msg.innerText=`Você fez ${res.nome}! Prêmio ${res.premio} R$`;
+        ganhoAtualDobro=res.premio;
+        rodadasDobro=0;
+        historicoDobro=[];
+        renderDobro();
+        el.areaDobro.style.display='block';
+    } else {
+        el.msg.innerText="Sem jogo";
+        ganhoAtualDobro=0;
+        el.areaDobro.style.display='none';
+    }
+    state='idle';
+    updateUI();
+};
+
+// Crédito
+el.btnCredito.onclick = () => { const val=parseInt(prompt("Quanto deseja inserir?")); if(val>0){ saldo+=val; updateUI(); } };
+
+// Dobro
+function renderDobro(){
+    el.areaDobro.innerHTML=`
+        <h3>Dobra</h3>
+        <p>Valor: <span id="valorDobro">${ganhoAtualDobro}</span> R$</p>
+        <div id="cartaDobro" style="font-size:24px;text-align:center;margin-bottom:6px;"></div>
+        <div id="historicoDobro"></div>
+        <button id="btnMenor">Menor</button>
+        <button id="btnMaior">Maior</button>
+        <button id="btnParar">Parar</button>`;
+    document.getElementById('btnMenor').onclick=()=>fazerDobro('menor');
+    document.getElementById('btnMaior').onclick=()=>fazerDobro('maior');
+    document.getElementById('btnParar').onclick=()=>{
+        saldo+=ganhoAtualDobro;
+        el.areaDobro.style.display='none';
+        updateUI();
+    }
+}
+
+function fazerDobro(escolha){
+    const carta = draw(1)[0];
+    historicoDobro.push(`${carta.label}${carta.s}`);
+    const area = document.getElementById("cartaDobro");
+    area.innerText = `${carta.label}${carta.s}`;
+    const histArea = document.getElementById("historicoDobro");
+    histArea.innerHTML = historicoDobro.map(c=>`<span style="margin-right:4px">${c}</span>`).join('');
+    let resultado = (carta.r<7)?"menor":(carta.r>7)?"maior":"empate";
+    if(resultado==="empate"){el.msg.innerText="Saiu 7, empate!"; return;}
+    if(resultado===escolha){
+        rodadasDobro++;
+        ganhoAtualDobro*=2;
+        document.getElementById('valorDobro').innerText=ganhoAtualDobro;
+        el.msg.innerText=`Saiu ${carta.label}${carta.s}. Você ganhou! Valor agora ${ganhoAtualDobro} R$.`;
+        if(rodadasDobro>=maxDobras){
+            el.msg.innerText+=" Máximo de rodadas atingido!";
+            saldo+=ganhoAtualDobro;
+            el.areaDobro.style.display='none';
+            updateUI();
+        }
+    } else {
+        el.msg.innerText=`Saiu ${carta.label}${carta.s}. Você perdeu a dobra.`;
+        ganhoAtualDobro=0;
+        el.areaDobro.style.display='none';
+    }
+    resetTabela();
+}
+
+updateUI();
+</script>
+</body>
+</html>
